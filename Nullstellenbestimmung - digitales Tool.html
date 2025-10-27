@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nullstellen-Training (Quadratische Funktionen)</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;display:flex;flex-direction:column;align-items:center;padding:24px;color:#111}
+    canvas{border:1px solid #ccc;border-radius:8px;background:#fff;margin-top:10px;display:none}
+    .card{max-width:960px;width:100%;border-radius:12px;padding:18px;margin:12px;border:1px solid #e6e6e6;box-shadow:0 6px 20px rgba(0,0,0,0.04)}
+    h1{margin:0 0 8px;font-size:22px} 
+    .equation{font-family:Georgia, 'Times New Roman', serif;font-size:22px;margin:12px 0}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    input[type="text"]{padding:8px;border-radius:8px;border:1px solid #ccc;min-width:120px}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#0b6ef6;color:white;cursor:pointer}
+    button.secondary{background:#e6e6e6;color:#111}
+    .feedback{margin-top:12px;padding:10px;border-radius:8px}
+    .ok{background:#e6ffef;border:1px solid #60d28a}
+    .bad{background:#fff0f0;border:1px solid #f08a8a}
+    .solution{background:#f7faff;border:1px solid #c8defc;margin-top:10px;padding:10px;border-radius:8px}
+    select{padding:6px;border-radius:8px;border:1px solid #ccc}
+    .hint{margin-top:8px;color:#444}
+    .dropdown{position:relative;display:inline-block}
+    .menu{position:absolute;z-index:10;display:none;min-width:280px;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.12);padding:8px}
+    .menu.show{display:block}
+    .menu button{width:100%;text-align:left;background:#fff;color:#111;border:0;border-radius:8px;padding:8px}
+    .menu button:hover{background:#f5f5f5}
+    .score{display:flex;gap:12px;align-items:center;font-weight:600}
+    .pill{background:#eef6ff;border:1px solid #cfe3ff;border-radius:999px;padding:4px 10px}
+  </style>
+  <!-- MathJax for LaTeX rendering -->
+  <script>
+    window.MathJax={tex:{inlineMath:[["$","$"],["\\(","\\)"]]},svg:{fontCache:'global'}}
+  </script>
+  <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+</head>
+<body>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h1>Übung: Nullstellen quadratischer Funktionen</h1>
+      <div class="score"><span class="pill">Punkte: <span id="points">0</span></span><span class="pill">Streak: <span id="streak">0</span> 🔥</span></div>
+    </div>
+
+    <div class="equation" id="equation">Lade...</div>
+
+    <button id="toggleGraph" class="secondary">Grafik anzeigen</button>
+    <canvas id="graph" width="640" height="360"></canvas>
+
+    <div class="controls" style="margin-top:8px;">
+      <label>Nullstelle 1: <input id="r1" type="text" placeholder="z. B. 1, -3/2, 2.5"></label>
+      <label>Nullstelle 2: <input id="r2" type="text" placeholder="z. B. -1, 4"></label>
+      <div class="row">
+        <button id="check">Prüfen</button>
+        <div class="dropdown">
+          <button id="nextMethodBtn" class="secondary">Methode-spezifische Aufgabe ▾</button>
+          <div id="methodMenu" class="menu">
+            <button data-type="pq">pq-Formel (a=1, nicht faktor.)</button>
+            <button data-type="midnight">Mitternachtsformel (a≠1)</button>
+            <button data-type="wurzel">Wurzelziehen (x² = k)</button>
+            <button data-type="ausklammern">Ausklammern (x(ax+b)=0)</button>
+            <button data-type="linearfaktor">Linearfaktorzerlegung (ganzzahlige Nullst.)</button>
+            <button data-type="quaderg">Quadratische Ergänzung</button>
+          </div>
+        </div>
+        <button id="nextRandom" class="secondary">Zufallsaufgabe</button>
+        <button id="showAns" class="secondary">Lösung anzeigen</button>
+      </div>
+    </div>
+
+    <div id="feedback" class="feedback" aria-live="polite"></div>
+
+    <div style="margin-top:10px;">
+      <label for="method">Lösungsweg anzeigen mit: </label>
+      <select id="method">
+        <option value="none">-- Wähle Methode --</option>
+        <option value="pq">pq-Formel</option>
+        <option value="midnight">Mitternachtsformel</option>
+        <option value="wurzel">Wurzelziehen</option>
+        <option value="ausklammern">Ausklammern</option>
+        <option value="linearfaktor">Linearfaktorzerlegung</option>
+        <option value="quaderg">Quadratische Ergänzung</option>
+      </select>
+      <button id="showMethod" class="secondary">Lösungsweg anzeigen</button>
+    </div>
+
+    <div id="solution" class="solution"></div>
+
+    <div class="hint">
+      <strong>Tipp:</strong> Gib Zahlen als Dezimalzahl (z. B. 2.5) oder als Bruch (z. B. -3/2) ein. Die Reihenfolge spielt keine Rolle. Bei doppelten Nullstellen gib denselben Wert in beide Felder ein.
+    </div>
+  </div>
+
+  <script>
+    // ---------- Utilities ----------
+    function randInt(min,max){ return Math.floor(Math.random()*(max-min+1))+min }
+    function parseNumRaw(v){
+      const s=(v||'').toString().replace(',','.')
+      if(s.includes('/')){
+        const [n,d]=s.split('/').map(t=>parseFloat(t))
+        if(!isFinite(n)||!isFinite(d)||d===0) return NaN
+        return n/d
+      }
+      return parseFloat(s)
+    }
+    function gcd(a,b){a=Math.abs(Math.round(a));b=Math.abs(Math.round(b));return b?gcd(b,a%b):a}
+    function texFrac(numer,denom){
+      if(denom===0) return '0'
+      const g=gcd(numer,denom)||1
+      const N=numer/g,D=denom/g
+      if(D===1) return `${N}`
+      return `\\frac{${N}}{${D}}`
+    }
+    function isPerfectSquare(n){ if(n<0) return false; const r=Math.round(Math.sqrt(n)); return r*r===n }
+
+    // ---------- Generators (tailored to method) ----------
+    function genPQ(){
+      while(true){
+        const p=randInt(-8,8)
+        const q=randInt(-9,9)
+        const D=p*p-4*q
+        if(D>0 && !isPerfectSquare(D) && p!==0){
+          return {type:'pq', a:1, b:p, c:q, r1:(-p+Math.sqrt(D))/2, r2:(-p-Math.sqrt(D))/2,
+                  display:`x² ${p>=0?'+':''}${p}x ${q>=0?'+':''}${q} = 0`}
+        }
+      }
+    }
+    function genMidnight(){
+      while(true){
+        const a=[-2,2,3][Math.floor(Math.random()*3)]
+        const b=randInt(-8,8)
+        const c=randInt(-8,8)
+        if(!a) continue
+        const D=b*b-4*a*c
+        if(D>0 && !isPerfectSquare(D)){
+          return {type:'midnight', a, b, c,
+            r1:(-b+Math.sqrt(D))/(2*a), r2:(-b-Math.sqrt(D))/(2*a),
+            display:`${a===1?'':a}x² ${b>=0?'+':''}${b}x ${c>=0?'+':''}${c} = 0`}
+        }
+      }
+    }
+    function genLinearfaktor(){
+      const r1=randInt(-6,6), r2=randInt(-6,6)
+      const a=1, b=-(r1+r2), c=r1*r2
+      return {type:'linearfaktor', a, b, c, r1, r2, display:`x² ${b>=0?'+':''}${b}x ${c>=0?'+':''}${c} = 0`}
+    }
+    function genWurzel(){
+      // Only perfect squares so that roots are integers
+      const squares=[1,4,9,16,25,36,49,64,81,100]
+      const k=squares[randInt(0,squares.length-1)]
+      return {type:'wurzel', a:1, b:0, c:-k, r1: Math.sqrt(k), r2: -Math.sqrt(k), display:`x² - ${k} = 0`}
+    }
+    function genAusklammern(){
+      const a=randInt(1,6), b=randInt(-9,9)
+      return {type:'ausklammern', a, b, c:0, r1:0, r2:-b/a, display:`${a}x² ${b>=0?'+':''}${b}x = 0`}
+    }
+    function genQuadErg(){
+      const b = 2*randInt(-8,8)
+      const c = randInt(-9,9)
+      const D = b*b - 4*c
+      return {type:'quaderg', a:1, b, c, r1:(-b+Math.sqrt(Math.max(D,0)))/2, r2:(-b-Math.sqrt(Math.max(D,0)))/2,
+              display:`x² ${b>=0?'+':''}${b}x ${c>=0?'+':''}${c} = 0`}
+    }
+    function genRandom(){
+      const pick=[genPQ,genMidnight,genLinearfaktor,genWurzel,genAusklammern,genQuadErg][randInt(0,5)]
+      return pick()
+    }
+
+    // ---------- Graph drawing with auto y-scale & ticks ----------
+    function computeYRange(a,b,c,xMin=-10,xMax=10){
+      let yMax=0
+      for(let x=xMin; x<=xMax; x+=0.05){
+        const y=a*x*x+b*x+c
+        yMax=Math.max(yMax, Math.abs(y))
+      }
+      return Math.max(5, Math.min(50, yMax))
+    }
+    function drawGraph(ctx,a,b,c,r1,r2){
+      const W=640,H=360
+      ctx.clearRect(0,0,W,H)
+      const xMin=-10,xMax=10
+      const yRange=computeYRange(a,b,c,xMin,xMax)
+      const yMin=-yRange, yMax=yRange
+      const scaleX = W/(xMax-xMin)
+      const scaleY = H/(yMax-yMin)
+      function toPx(x,y){
+        const px = (x - xMin)*scaleX
+        const py = H - (y - yMin)*scaleY
+        return [px,py]
+      }
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,H)
+      ctx.strokeStyle='#ccc'; ctx.lineWidth=1
+      ctx.beginPath()
+      let [ax0,ay0]=toPx(xMin,0), [ax1,ay1]=toPx(xMax,0)
+      ctx.moveTo(ax0,ay0); ctx.lineTo(ax1,ay1)
+      ;[ax0,ay0]=toPx(0,yMin); [ax1,ay1]=toPx(0,yMax)
+      ctx.moveTo(ax0,ay0); ctx.lineTo(ax1,ay1)
+      ctx.stroke()
+      ctx.fillStyle='#666'; ctx.font='12px system-ui'
+      ctx.textAlign='center'; ctx.textBaseline='top'
+      for(let x=Math.ceil(xMin); x<=xMax; x+=1){
+        const [px,py]=toPx(x,0)
+        ctx.beginPath(); ctx.moveTo(px,py-4); ctx.lineTo(px,py+4); ctx.stroke()
+        if(x%2===0){ ctx.fillText(String(x),px,py+6) }
+      }
+      ctx.textAlign='right'; ctx.textBaseline='middle'
+      for(let y=Math.ceil(yMin); y<=yMax; y+=1){
+        const [px,py]=toPx(0,y)
+        ctx.beginPath(); ctx.moveTo(px-4,py); ctx.lineTo(px+4,py); ctx.stroke()
+        if(y%2===0 && y!==0){ ctx.fillText(String(y),px-6,py) }
+      }
+      ctx.strokeStyle='#007bff'; ctx.lineWidth=2; ctx.beginPath()
+      for(let x=xMin; x<=xMax; x+=0.02){
+        const y=a*x*x+b*x+c
+        const [px,py]=toPx(x,y)
+        if(x===xMin) ctx.moveTo(px,py); else ctx.lineTo(px,py)
+      }
+      ctx.stroke()
+      ctx.fillStyle='red'
+      const [r1x,r1y]=toPx(r1,0), [r2x,r2y]=toPx(r2,0)
+      ctx.beginPath(); ctx.arc(r1x,r1y,4,0,Math.PI*2); ctx.fill()
+      ctx.beginPath(); ctx.arc(r2x,r2y,4,0,Math.PI*2); ctx.fill()
+    }
+
+    // ---------- TeX-safe equation builder ----------
+    function texEq(a,b,c){
+      function term(coeff, power){
+        if(coeff===0) return ''
+        const sign = coeff>0?'+':'-'
+        const abs = Math.abs(coeff)
+        let core=''
+        if(power===2) core = (abs===1? 'x^2' : `${abs}x^2`)
+        else if(power===1) core = (abs===1? 'x' : `${abs}x`)
+        else core = `${abs}`
+        return (sign==='+'? ` + ${core}` : ` - ${core}`)
+      }
+      let s=''
+      if(a!==0){ s += (a===1? 'x^2' : a===-1? '-x^2' : `${a}x^2`) }
+      s += term(b,1)
+      s += term(c,0)
+      return s.trim() + ' = 0'
+    }
+
+    // ---------- App State ----------
+    const eq=document.getElementById('equation')
+    const graph=document.getElementById('graph')
+    const ctxG=graph.getContext('2d')
+    const fb=document.getElementById('feedback')
+    const sol=document.getElementById('solution')
+    const methodSelect=document.getElementById('method')
+    const menu=document.getElementById('methodMenu')
+    const nextMethodBtn=document.getElementById('nextMethodBtn')
+    const pointsEl=document.getElementById('points')
+    const streakEl=document.getElementById('streak')
+
+    let prob
+    let attempts=0
+    let solved=false
+    let points=0
+    let streak=0
+
+    function setProblem(p){
+      prob=p
+      eq.textContent=prob.display
+      fb.textContent=''; fb.className='feedback'
+      sol.textContent=''
+      graph.style.display='none'
+      document.getElementById('r1').value=''
+      document.getElementById('r2').value=''
+      attempts=0; solved=false
+    }
+
+    function loadNew(kind=null){
+      if(kind==='pq') return setProblem(genPQ())
+      if(kind==='midnight') return setProblem(genMidnight())
+      if(kind==='linearfaktor') return setProblem(genLinearfaktor())
+      if(kind==='wurzel') return setProblem(genWurzel())
+      if(kind==='ausklammern') return setProblem(genAusklammern())
+      if(kind==='quaderg') return setProblem(genQuadErg())
+      return setProblem(genRandom())
+    }
+
+    // ---------- Interactions ----------
+    document.getElementById('toggleGraph').onclick=()=>{
+      if(graph.style.display==='none'){
+        graph.style.display='block'
+        drawGraph(ctxG,prob.a,prob.b,prob.c,prob.r1,prob.r2)
+      } else { graph.style.display='none' }
+    }
+
+    document.getElementById('check').onclick=()=>{
+      const u1=parseNumRaw(document.getElementById('r1').value)
+      const u2=parseNumRaw(document.getElementById('r2').value)
+      if(!isFinite(u1)||!isFinite(u2)){
+        fb.textContent='Bitte beide Felder mit Zahlen füllen (Dezimal oder Bruch).'
+        fb.className='feedback bad'
+        return
+      }
+      const tol=1e-6
+      const ok=(Math.abs(u1-prob.r1)<=tol && Math.abs(u2-prob.r2)<=tol) || (Math.abs(u1-prob.r2)<=tol && Math.abs(u2-prob.r1)<=tol)
+      attempts++
+      if(ok){
+        if(!solved){
+          const gain = attempts===1?10:attempts===2?6:3
+          points += gain
+          streak += 1
+          pointsEl.textContent=points
+          streakEl.textContent=streak
+          fb.textContent = `Richtig 🎉 (+${gain} Punkte)`
+          fb.className='feedback ok'
+          solved=true
+        } else {
+          fb.textContent='Schon richtig gelöst ✅'
+          fb.className='feedback ok'
+        }
+      } else {
+        streak=0; streakEl.textContent=streak
+        fb.textContent='Leider falsch. Versuch es noch einmal! Du schaffst das 💪'
+        fb.className='feedback bad'
+      }
+    }
+
+    document.getElementById('nextRandom').onclick=()=> loadNew()
+
+    // Dropdown open/close
+    nextMethodBtn.onclick=(e)=>{ e.stopPropagation(); menu.classList.toggle('show') }
+    document.addEventListener('click',()=> menu.classList.remove('show'))
+
+    // Dropdown selection -> generate and close
+    menu.querySelectorAll('button').forEach(btn=>{
+      btn.addEventListener('click',(ev)=>{
+        const t=ev.currentTarget.getAttribute('data-type')
+        methodSelect.value = t
+        loadNew(t)
+        menu.classList.remove('show')
+      })
+    })
+
+    document.getElementById('showAns').onclick=()=>{
+      sol.innerHTML=`Lösungen: <strong>x_1=${prob.r1}</strong>, <strong>x_2=${prob.r2}</strong>`
+    }
+
+    // ---------- Solution rendering (MathJax) ----------
+    document.getElementById('showMethod').onclick=()=>{
+      const m=methodSelect.value
+      const {a,b,c,r1,r2,type}=prob
+
+      if(m==='linearfaktor'&&type==='linearfaktor'){
+        sol.innerHTML = `$$${texEq(1,b,c).replace(' = 0','')} = (x - ${r1})(x - ${r2})$$` +
+                        `$$\\Rightarrow\\ x_1=${r1},\\; x_2=${r2}$$`
+        MathJax.typeset?.(); return
+      }
+      if(m==='wurzel'&&type==='wurzel'){
+        const k=Math.abs(c)
+        sol.innerHTML = `$$x^2 - ${k} = 0\\;\\Rightarrow\\ x^2=${k}\\;\\Rightarrow\\ x=\\pm\\sqrt{${k}}$$`+
+                        `$$\\Rightarrow\\ x_1=${r1},\\; x_2=${r2}$$`
+        MathJax.typeset?.(); return
+      }
+      if(m==='ausklammern'&&type==='ausklammern'){
+        sol.innerHTML = `$$${texEq(a,b,0).replace(' = 0','')} = x(${a}x+${b}) = 0$$`+
+                        `$$\\Rightarrow\\ x_1=0,\\; ${a}x+${b}=0\\;\\Rightarrow\\ x_2=${(-b/a)}$$`
+        MathJax.typeset?.(); return
+      }
+      if(m==='quaderg'&& (type==='quaderg'||type==='pq'||a===1) ){
+        const rhsNum = b*b - 4*c
+        sol.innerHTML = `$$${texEq(1,b,c)}$$`+
+                        `$$\\left(x + \\tfrac{${b}}{2}\\right)^2 = \\left(\\tfrac{${b}}{2}\\right)^2 - (${c})$$`+
+                        `$$\\left(x + \\tfrac{${b}}{2}\\right)^2 = \\tfrac{${b*b}}{4} - (${c}) = \\tfrac{${b*b-4*c}}{4}$$`+
+                        `$$x + \\tfrac{${b}}{2} = \\pm\\sqrt{\\tfrac{${rhsNum}}{4}}$$`+
+                        `$$x = -\\tfrac{${b}}{2} \\pm \\sqrt{\\tfrac{${rhsNum}}{4}}$$`+
+                        `$$\\Rightarrow\\ x_1 = ${r1.toFixed(5)},\\; x_2 = ${r2.toFixed(5)}$$`
+        MathJax.typeset?.(); return
+      }
+      if(m==='pq'){
+        const texNorm = `x^2 + ${texFrac(b,a)}\\,x + ${texFrac(c,a)} = 0`
+        sol.innerHTML = `$$${a!==1? texEq(a,b,c) + ' \\Rightarrow\\ ' + texNorm : texNorm}$$`+
+                        `$$x = -\\tfrac{p}{2} \\pm \\sqrt{\\left(\\tfrac{p}{2}\\right)^2 - q}$$`+
+                        `$$x = -\\tfrac{${b}}{2${a}} \\pm \\sqrt{\\left(\\tfrac{${b}}{2${a}}\\right)^2 - \\left(\\tfrac{${c}}{${a}}\\right)}$$`+
+                        `$$\\Rightarrow\\ x_1=${r1.toFixed(5)},\\; x_2=${r2.toFixed(5)}$$`
+        MathJax.typeset?.(); return
+      }
+      if(m==='midnight'){
+        sol.innerHTML = `$$${texEq(a,b,c)}$$`+
+                        `$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$`+
+                        `$$x = \\frac{-(${b}) \\pm \\sqrt{(${b})^2 - 4\\cdot ${a}\\cdot ${c}}}{2\\cdot ${a}}$$`+
+                        `$$\\Rightarrow\\ x_1 = ${r1.toFixed(5)},\\; x_2 = ${r2.toFixed(5)}$$`
+        MathJax.typeset?.(); return
+      }
+
+      sol.textContent='Bitte eine passende Methode wählen (oder passende Aufgabe generieren).'
+    }
+
+    // init
+    loadNew()
+  </script>
+</body>
+</html>
